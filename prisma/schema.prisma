@@ -1,0 +1,112 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model EquipmentItem {
+  id                  String    @id @default(cuid())
+  name                String
+  category            String
+  sport               String
+  brand               String?
+  model               String?
+  serialNumber        String?
+  purchaseDate        DateTime?
+  purchasePrice       Float?
+  currency            String    @default("EUR")
+  condition           String    @default("Good")
+  status              String    @default("Ready")
+  storageLocation     String?
+  warrantyExpiry      DateTime?
+  lastServicedAt      DateTime?
+  nextServiceDueAt    DateTime?
+  serviceIntervalDays Int?
+  imageUrl            String?
+  manualUrl           String?
+  receiptUrl          String?
+  notes               String?
+  tags                String?
+
+  vendorId            String?
+  vendor              Vendor?          @relation(fields: [vendorId], references: [id])
+
+  serviceRecords      ServiceRecord[]
+  tripEquipment       TripEquipment[]
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+}
+
+model Vendor {
+  id        String   @id @default(cuid())
+  name      String
+  type      String?
+  website   String?
+  email     String?
+  phone     String?
+  address   String?
+  city      String?
+  country   String?
+  notes     String?
+
+  equipment      EquipmentItem[]
+  serviceRecords ServiceRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ServiceRecord {
+  id                          String    @id @default(cuid())
+  serviceDate                 DateTime
+  serviceType                 String
+  providerName                String?
+  cost                        Float?
+  currency                    String    @default("EUR")
+  notes                       String?
+  receiptUrl                  String?
+  nextRecommendedServiceDate  DateTime?
+
+  equipmentItemId             String
+  equipmentItem               EquipmentItem @relation(fields: [equipmentItemId], references: [id], onDelete: Cascade)
+
+  vendorId                    String?
+  vendor                      Vendor?       @relation(fields: [vendorId], references: [id])
+
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+}
+
+model Trip {
+  id            String    @id @default(cuid())
+  name          String
+  activityType  String
+  location      String?
+  startDate     DateTime?
+  endDate       DateTime?
+  notes         String?
+
+  tripEquipment TripEquipment[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model TripEquipment {
+  id              String    @id @default(cuid())
+  required        Boolean   @default(true)
+  packed          Boolean   @default(false)
+  notes           String?
+
+  tripId          String
+  trip            Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  equipmentItemId String
+  equipmentItem   EquipmentItem  @relation(fields: [equipmentItemId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, equipmentItemId])
+}
