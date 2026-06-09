@@ -2,9 +2,8 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { motion } from 'motion/react';
-import { Package, Search } from 'lucide-react';
+import { Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Category } from '@/lib/constants';
 
 interface CategoryStats {
   category: string;

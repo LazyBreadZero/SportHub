@@ -36,7 +36,9 @@ export default function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
           <div className="fixed inset-0 grid-pattern opacity-10 pointer-events-none z-0" />
-          <main className="w-screen h-screen relative z-10">
+          {/* isolate bounds the mix-blend-* compositing scope to the scene,
+              keeping the magnetic header's per-frame blend repaints cheap */}
+          <main className="w-screen h-screen relative z-10 isolate">
             {children}
           </main>
         </ThemeProvider>

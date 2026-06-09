@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Edit2, Save, X, Trash2 } from 'lucide-react';
 import { updateEquipment, deleteEquipment } from '@/app/actions';
+import type { VaultItem } from '@/lib/vault';
 
-export function EquipmentCard({ item, delay }: { item: any, delay: number }) {
+export function EquipmentCard({ item, delay }: { item: VaultItem, delay: number }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -15,18 +17,22 @@ export function EquipmentCard({ item, delay }: { item: any, delay: number }) {
       initial={{ x: 50, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       transition={{ duration: 0.6, delay, type: 'spring' }}
-      className="glass-panel p-6 border-border hover:border-foreground/30 transition-all duration-300 group relative overflow-hidden bg-surface"
+      className={cn(
+        "glass-motion p-6 border-border hover:border-foreground/30 transition-all duration-300 group relative overflow-hidden",
+        item.pending && "opacity-60 pointer-events-none animate-pulse"
+      )}
     >
       <div className="absolute inset-0 bg-gradient-to-r from-foreground/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-      
+
       {!isEditing ? (
         <>
           <div className="flex justify-between items-start mb-6 relative z-10">
             <div>
               <h4 className="font-bold text-2xl mb-1 text-foreground group-hover:text-accent transition-colors flex items-center gap-2">
                 {item.name}
-                <button 
+                <button
                   onClick={() => setIsEditing(true)}
+                  aria-label={`Edit ${item.name}`}
                   className="opacity-0 group-hover:opacity-100 p-1 hover:bg-foreground/10 rounded transition-all text-muted"
                 >
                   <Edit2 className="w-4 h-4" />
@@ -42,10 +48,10 @@ export function EquipmentCard({ item, delay }: { item: any, delay: number }) {
               item.status === 'Needs service' ? "bg-amber-500/10 text-amber-500 border border-amber-500/20" :
               "bg-foreground/5 text-foreground/60 border border-foreground/10"
             )}>
-              {item.status}
+              {item.pending ? 'Syncing…' : item.status}
             </div>
           </div>
-          
+
           <div className="grid grid-cols-3 gap-6 relative z-10">
             <div className="bg-background/50 rounded-xl p-3 border border-border/50">
               <p className="text-muted text-[10px] uppercase font-bold tracking-widest mb-1">Acquired</p>
@@ -65,18 +71,22 @@ export function EquipmentCard({ item, delay }: { item: any, delay: number }) {
 
           {item.notes && (
             <div className="mt-4 pt-4 border-t border-border/50 relative z-10">
-              <p className="text-sm text-secondary italic">"{item.notes}"</p>
+              <p className="text-sm text-secondary italic">&ldquo;{item.notes}&rdquo;</p>
             </div>
           )}
         </>
       ) : (
         <form action={async (formData) => {
-          await updateEquipment(item.id, formData);
+          const result = await updateEquipment(item.id, formData);
+          if (!result.ok) {
+            toast.error('Update failed', { description: result.error });
+            return;
+          }
           setIsEditing(false);
         }} className="relative z-10 space-y-4">
           <div className="flex justify-between items-center mb-2">
             <h4 className="font-bold text-xl text-foreground">Editing: {item.name}</h4>
-            <button type="button" onClick={() => setIsEditing(false)} className="p-2 hover:bg-foreground/10 rounded-full">
+            <button type="button" onClick={() => setIsEditing(false)} aria-label="Cancel editing" className="p-2 hover:bg-foreground/10 rounded-full">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -108,11 +118,12 @@ export function EquipmentCard({ item, delay }: { item: any, delay: number }) {
           </div>
 
           <div className="pt-2 flex justify-between items-center">
-            <button 
-              type="button" 
+            <button
+              type="button"
               onClick={async () => {
                 if (isDeleting) {
-                  await deleteEquipment(item.id);
+                  const result = await deleteEquipment(item.id);
+                  if (!result.ok) toast.error('Retire failed', { description: result.error });
                 } else {
                   setIsDeleting(true);
                   setTimeout(() => setIsDeleting(false), 3000);

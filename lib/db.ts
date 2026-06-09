@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import { PrismaClient } from '../generated/prisma/client';
-import Database from 'better-sqlite3';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
 const globalForPrisma = globalThis as unknown as {

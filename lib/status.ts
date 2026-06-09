@@ -1,4 +1,4 @@
-import { isOverdue, isUpcomingSoon, daysUntil } from './dates';
+import { isOverdue, isUpcomingSoon } from './dates';
 
 export type UrgencyLevel = 'critical' | 'overdue' | 'upcoming' | 'warning' | 'ready';
 
