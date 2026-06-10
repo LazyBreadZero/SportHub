@@ -1,76 +1,140 @@
 'use server';
 
-import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/db';
-import { gearInputSchema, type GearInput } from '@/lib/vault';
-import { EQUIPMENT_STATUSES, CONDITION_GRADES } from '@/lib/constants';
+import { kindOf, spaceDef } from '@/lib/spaces';
+import { forgeSchema, slugifyCategory, toDate, updateSchema, type ForgeInput, type UpdateInput } from '@/lib/vault';
 
-/* Actions return a discriminated result instead of throwing:
-   a thrown error inside a form action surfaces the Next.js error
-   overlay / error boundary, which would tear down the orbital scene.
-   The client reads `ok` and reverts its optimistic state gracefully. */
+/* Actions return a discriminated result instead of throwing: a thrown
+   error inside an action would surface the framework error boundary and
+   tear down the hub. The client reads `ok` and reverts optimistic state. */
 export type ActionResult<T = undefined> =
   | { ok: true; data: T }
   | { ok: false; error: string };
 
-export async function addEquipment(input: GearInput): Promise<ActionResult<{ id: string }>> {
-  const parsed = gearInputSchema.safeParse(input);
+export async function addItem(input: ForgeInput): Promise<ActionResult<{ id: string; categoryId: string }>> {
+  const parsed = forgeSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid gear data' };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid entry' };
   }
 
-  const { name, sport, brand, category, condition, status } = parsed.data;
+  const { space, name, categoryName, categoryIcon, wishlist, brand, value, expiresAt, location, price, billingCycle, nextBillingAt } = parsed.data;
+  const kind = kindOf(space);
+  const slug = slugifyCategory(space, categoryName);
 
   try {
-    const item = await prisma.equipmentItem.create({
+    const category = await prisma.category.upsert({
+      where: { slug },
+      update: {},
+      create: {
+        space,
+        name: categoryName,
+        slug,
+        icon: categoryIcon || spaceDef(space).defaultIcon,
+        sortOrder: 99,
+      },
+    });
+
+    const item = await prisma.item.create({
       data: {
         name,
-        sport,
-        brand: brand || null,
-        category,
-        condition,
-        status,
-        purchaseDate: new Date(),
+        kind,
+        status: wishlist ? 'Wishlist' : 'Active',
+        value,
+        categoryId: category.id,
+        ...(kind === 'gear' && { gear: { create: { brand: brand || null } } }),
+        ...(kind === 'document' && {
+          document: { create: { expiresAt: toDate(expiresAt), location: location || null } },
+        }),
+        ...(kind === 'subscription' && {
+          subscription: {
+            create: { price, billingCycle: billingCycle ?? 'monthly', nextBillingAt: toDate(nextBillingAt) },
+          },
+        }),
       },
     });
 
     revalidatePath('/');
-    return { ok: true, data: { id: item.id } };
+    return { ok: true, data: { id: item.id, categoryId: category.id } };
   } catch (error) {
-    console.error('[vault] addEquipment failed:', error);
+    console.error('[vault] addItem failed:', error);
     return { ok: false, error: 'The vault rejected the write. Nothing was saved.' };
   }
 }
 
-const updateSchema = z.object({
-  status: z.enum(EQUIPMENT_STATUSES).optional(),
-  condition: z.enum(CONDITION_GRADES).optional(),
-  notes: z.string().trim().max(500, 'Keep notes under 500 characters').optional(),
-});
-
-export async function updateEquipment(id: string, formData: FormData): Promise<ActionResult> {
-  const raw: Record<string, string> = {};
-  for (const key of ['status', 'condition', 'notes'] as const) {
-    const value = formData.get(key);
-    if (typeof value === 'string') raw[key] = value;
-  }
-
-  const parsed = updateSchema.safeParse(raw);
+export async function updateItem(id: string, patch: UpdateInput): Promise<ActionResult> {
+  const parsed = updateSchema.safeParse(patch);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid update' };
   }
 
-  const { status, condition, notes } = parsed.data;
+  const { status, flagged, notes, value, gear, document, subscription } = parsed.data;
 
   try {
-    await prisma.equipmentItem.update({
+    await prisma.item.update({
       where: { id },
       data: {
         ...(status !== undefined && { status }),
-        ...(condition !== undefined && { condition }),
+        ...(flagged !== undefined && { flagged }),
         // Empty string clears the note rather than silently keeping the old one
         ...(notes !== undefined && { notes: notes || null }),
+        ...(value !== undefined && { value }),
+        ...(gear && {
+          gear: {
+            upsert: {
+              create: {
+                brand: gear.brand || null,
+                condition: gear.condition ?? 'Good',
+                storageLocation: gear.storageLocation || null,
+                serviceDueAt: toDate(gear.serviceDueAt) ?? null,
+              },
+              update: {
+                ...(gear.brand !== undefined && { brand: gear.brand || null }),
+                ...(gear.condition !== undefined && { condition: gear.condition }),
+                ...(gear.storageLocation !== undefined && { storageLocation: gear.storageLocation || null }),
+                serviceDueAt: toDate(gear.serviceDueAt) ?? null,
+              },
+            },
+          },
+        }),
+        ...(document && {
+          document: {
+            upsert: {
+              create: {
+                issuer: document.issuer || null,
+                documentNumber: document.documentNumber || null,
+                expiresAt: toDate(document.expiresAt) ?? null,
+                location: document.location || null,
+              },
+              update: {
+                ...(document.issuer !== undefined && { issuer: document.issuer || null }),
+                ...(document.documentNumber !== undefined && { documentNumber: document.documentNumber || null }),
+                ...(document.location !== undefined && { location: document.location || null }),
+                expiresAt: toDate(document.expiresAt) ?? null,
+              },
+            },
+          },
+        }),
+        ...(subscription && {
+          subscription: {
+            upsert: {
+              create: {
+                provider: subscription.provider || null,
+                price: subscription.price ?? null,
+                billingCycle: subscription.billingCycle ?? 'monthly',
+                nextBillingAt: toDate(subscription.nextBillingAt) ?? null,
+                autoRenews: subscription.autoRenews ?? true,
+              },
+              update: {
+                ...(subscription.provider !== undefined && { provider: subscription.provider || null }),
+                ...(subscription.price !== undefined && { price: subscription.price }),
+                ...(subscription.billingCycle !== undefined && { billingCycle: subscription.billingCycle }),
+                ...(subscription.autoRenews !== undefined && { autoRenews: subscription.autoRenews }),
+                nextBillingAt: toDate(subscription.nextBillingAt) ?? null,
+              },
+            },
+          },
+        }),
       },
     });
 
@@ -79,24 +143,24 @@ export async function updateEquipment(id: string, formData: FormData): Promise<A
   } catch (error: unknown) {
     if ((error as { code?: string })?.code === 'P2025') {
       revalidatePath('/');
-      return { ok: false, error: 'This item no longer exists in the vault.' };
+      return { ok: false, error: 'This entry no longer exists in the vault.' };
     }
-    console.error('[vault] updateEquipment failed:', error);
+    console.error('[vault] updateItem failed:', error);
     return { ok: false, error: 'The vault rejected the update.' };
   }
 }
 
-export async function deleteEquipment(id: string): Promise<ActionResult> {
+export async function deleteItem(id: string): Promise<ActionResult> {
   try {
-    await prisma.equipmentItem.delete({ where: { id } });
+    await prisma.item.delete({ where: { id } });
     revalidatePath('/');
     return { ok: true, data: undefined };
   } catch (error: unknown) {
     if ((error as { code?: string })?.code === 'P2025') {
       revalidatePath('/');
-      return { ok: false, error: 'This item was already removed from the vault.' };
+      return { ok: false, error: 'This entry was already removed.' };
     }
-    console.error('[vault] deleteEquipment failed:', error);
-    return { ok: false, error: 'The vault refused to retire this item.' };
+    console.error('[vault] deleteItem failed:', error);
+    return { ok: false, error: 'The vault refused to remove this entry.' };
   }
 }

@@ -1,45 +1,56 @@
-# GearVault 🏂🎾🚲
+# GearVault — Life Vault
 
-> **A premium, motion-heavy, spatial interface for tracking your athletic equipment and expeditions.**
+One quiet place for everything you own, hold, and renew: physical gear,
+identity documents, and subscriptions — with deadlines, locations, and
+values tracked in a single structured hub.
 
-GearVault is not your standard CRUD dashboard. It is a design-led, Awwwards-style microsite that treats your sports gear like a premium museum archive. It features a spatial "Orbital Map" UI, real-time light/dark mode transitions with mix-blend rendering, and a robust Next.js 16 backend using SQLite.
+## ▶ View the app (pick one)
 
-## ✨ Features
+### Option A — One button, in the browser (GitHub Codespaces)
 
-- **Spatial Orbital Navigation**: Gear categories float in a 3D perspective environment.
-- **Dossier Deep-Dives**: Smooth spring-animated expanding cards that reveal the exact condition, history, and service needs of your equipment.
-- **Global Readiness Dashboard**: Real-time calculated metrics on total items, vault value, and overall readiness percentage.
-- **Smart Warning System**: Orbital nodes glow with an amber pulse if any item within them requires service or repair.
-- **Magnetic UX**: A fully interactive, cursor-tracking title and ambient dust particles for a premium, alive feel.
-- **The Forge (Quick-Log)**: Press `Spacebar` globally to instantly pop open a glassmorphic modal and log new gear.
+1. On the GitHub repo page, click the green **Code** button → **Codespaces** tab → **Create codespace**.
+2. Wait ~2 minutes while it builds. A toast appears: **"Open in Browser"** — click it.
+3. That's it. The app is running; the database is created and seeded automatically.
 
-## 🛠 Tech Stack
+### Option B — Run locally (two commands)
 
-- **Framework**: Next.js 16 (App Router, Server Actions)
-- **Styling**: Tailwind CSS v4 (Inline Theme Variables)
-- **Motion**: Framer Motion (Spring Physics, 3D Transforms, AnimatePresence)
-- **Database**: SQLite
-- **ORM**: Prisma (with `@prisma/adapter-better-sqlite3`)
-- **Icons**: Lucide React
+Requires [Node.js LTS](https://nodejs.org) (v20+). Then:
 
-## 🚀 Getting Started
+```bash
+git clone <this-repo> && cd SportHub   # or: download ZIP → unzip → open a terminal inside
+npm install
+npm run dev
+```
 
-1. **Install Dependencies**
-   ```bash
-   npm install
-   ```
+Open **http://localhost:3000**. Everything else (env file, database,
+migrations, seed data) is created automatically on first run.
 
-2. **Initialize Database & Seed**
-   ```bash
-   npx prisma db push
-   npx prisma db seed
-   ```
+Useful extras:
 
-3. **Run Development Server**
-   ```bash
-   npm run dev
-   ```
-   *Open [http://localhost:3000](http://localhost:3000) in your browser.*
+```bash
+npm run db:reset   # wipe the local database and reseed the demo data
+npm run build      # production build
+```
 
-## 💡 AI Context
-If you are an LLM or Agent working on this codebase, please immediately read `AI_CONTEXT.md` for architectural guidelines, UI philosophy, and file structure rules.
+> Hosting note: the app currently uses a local SQLite file, which is perfect
+> for personal/local use but won't persist on serverless hosts like Vercel.
+> When you want a hosted version, swap the datasource to Turso or Postgres —
+> the Prisma schema is the only thing that needs to change.
+
+## Using the vault
+
+| Action | How |
+| --- | --- |
+| Switch Space (Gear / Documents / Subscriptions) | Segmented control, top center |
+| Browse a category | Click a node on the dial, or rotate with ← → |
+| See what needs attention | The feed on the right (default view) |
+| Quick-Log a new entry | Press **Space**, or the **Log** button |
+| Create a new category | Type a new name in the Quick-Log category field, pick an icon |
+| Edit / flag / remove an entry | Expand its row → Edit / Flag / Remove |
+
+## Architecture
+
+- **Next.js 16 (App Router)** — Server Components fetch, Server Actions mutate, `useOptimistic` makes every log feel instant.
+- **SQLite + Prisma** — one `Item` core with satellite tables per asset class (`GearDetail`, `DocumentDetail`, `SubscriptionDetail`), so new classes bolt on without touching existing ones.
+- **Domain engines** — `lib/vault.ts` holds the pure urgency/metrics/attention engines, shared by server and client.
+- **Tailwind v4 + Framer Motion** — subtractive black/near-black theme, spring-driven micro-interactions (`stiffness: 300, damping: 30`).

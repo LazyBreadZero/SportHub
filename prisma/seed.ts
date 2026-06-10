@@ -1,110 +1,177 @@
 import 'dotenv/config';
-process.env.DATABASE_URL = process.env.DATABASE_URL || 'file:./dev.db';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'file:./prisma/dev.db';
 import { PrismaClient } from '../generated/prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
-const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL || 'file:./dev.db' });
+
+const adapter = new PrismaBetterSqlite3({ url: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
+
+const slugify = (space: string, name: string) =>
+  `${space}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+type ItemSeed = {
+  name: string;
+  status?: string;
+  flagged?: boolean;
+  notes?: string;
+  value?: number;
+  acquiredAt?: Date;
+  gear?: { brand?: string; model?: string; condition?: string; serviceDueAt?: Date; storageLocation?: string };
+  document?: { documentNumber?: string; issuer?: string; issuedAt?: Date; expiresAt?: Date; location?: string };
+  subscription?: { provider?: string; price?: number; billingCycle?: string; nextBillingAt?: Date; autoRenews?: boolean };
+};
+
+type CategorySeed = {
+  space: 'gear' | 'documents' | 'subscriptions';
+  name: string;
+  icon: string;
+  items: ItemSeed[];
+};
+
+const CATEGORIES: CategorySeed[] = [
+  // ── PHYSICAL GEAR ──────────────────────────────────────────────
+  {
+    space: 'gear', name: 'Snowsports', icon: 'snowflake',
+    items: [
+      { name: 'Jones Frontier Splitboard', value: 750, acquiredAt: new Date('2022-12-21'), gear: { brand: 'Jones Snowboards', model: 'Frontier', condition: 'Excellent', serviceDueAt: new Date('2026-11-15') } },
+      { name: 'Season Nexus Snowboard', value: 600, acquiredAt: new Date('2023-12-15'), gear: { brand: 'Season', model: 'Nexus', condition: 'Excellent' } },
+      { name: 'Ski Helmet', gear: { condition: 'Good' } },
+      { name: 'Ski Goggles', gear: { condition: 'Good' } },
+      { name: 'Black Trousers', notes: 'Zips together with jacket', gear: { condition: 'Good' } },
+      { name: 'Black Jacket', notes: 'Zips together with trousers', gear: { condition: 'Good' } },
+      { name: 'Terrex Ski Backpack', gear: { brand: 'Adidas', condition: 'Good' } },
+      { name: 'Snow Shovel', gear: { condition: 'Good', storageLocation: 'Cellar — avalanche kit' } },
+      { name: 'Avalanche Probe', gear: { condition: 'Good', storageLocation: 'Cellar — avalanche kit' } },
+    ],
+  },
+  {
+    space: 'gear', name: 'Cycling', icon: 'bike',
+    items: [
+      { name: 'Bianchi Gravel Bike', value: 2400, acquiredAt: new Date('2021-06-15'), gear: { brand: 'Bianchi', condition: 'Good', serviceDueAt: new Date('2026-07-04') } },
+      { name: 'Biking Shorts', gear: { condition: 'Good' } },
+    ],
+  },
+  {
+    space: 'gear', name: 'Water Sports', icon: 'waves',
+    items: [
+      { name: 'SiFly Rider E-Foil', value: 7900, acquiredAt: new Date('2024-05-01'), gear: { brand: 'SiFly', condition: 'New' } },
+      { name: 'Flashbomb Pro 4/3 Wetsuit', value: 450, gear: { brand: 'Rip Curl', condition: 'Excellent' } },
+      { name: 'Kite-Surfing Gear', status: 'Wishlist', notes: 'Someday I want this gear of my own' },
+      { name: 'Wakeboarding Gear', status: 'Wishlist', notes: 'Someday I want this gear of my own' },
+    ],
+  },
+  {
+    space: 'gear', name: 'Alpine & Climbing', icon: 'mountain',
+    items: [
+      { name: 'Hiking Boots', acquiredAt: new Date('2016-01-01'), flagged: true, notes: 'Sole is coming loose — resole or replace', gear: { condition: 'Worn', serviceDueAt: new Date('2026-05-20') } },
+      { name: 'Chalk Bag and Chalk', gear: { condition: 'Good' } },
+      { name: 'Bouldering Shoes', status: 'Wishlist', notes: 'Need to buy' },
+      { name: 'Mountaineering Helmet', status: 'Wishlist' },
+      { name: 'Mountaineering Harness', status: 'Wishlist' },
+    ],
+  },
+  {
+    space: 'gear', name: 'Golf', icon: 'flag',
+    items: [
+      { name: 'Ping Iron Set', value: 900, gear: { brand: 'Ping', condition: 'Good' } },
+      { name: 'Callaway Driver', value: 380, acquiredAt: new Date('2014-06-01'), notes: 'Over 10 years old', gear: { brand: 'Callaway', condition: 'Worn' } },
+    ],
+  },
+  {
+    space: 'gear', name: 'Court & Field', icon: 'circle-dot',
+    items: [
+      { name: 'Spikeball Pro Set', gear: { brand: 'Spikeball', condition: 'Good' } },
+      { name: 'Tennis Racket', status: 'Wishlist', notes: 'Need to buy new rackets and shoes' },
+    ],
+  },
+  {
+    space: 'gear', name: 'Electronics', icon: 'camera',
+    items: [
+      { name: 'Insta360 X3', value: 430, notes: 'No selfie stick yet — need to buy', gear: { brand: 'Insta360', condition: 'Excellent' } },
+    ],
+  },
+
+  // ── IDENTITY & DOCUMENTS ───────────────────────────────────────
+  {
+    space: 'documents', name: 'Identity', icon: 'id-card',
+    items: [
+      { name: 'Passport', document: { issuer: 'Federal Republic of Germany', issuedAt: new Date('2016-09-01'), expiresAt: new Date('2026-08-30'), location: 'Home safe — top shelf' } },
+      { name: 'National ID Card', document: { issuer: 'Stadt München', expiresAt: new Date('2030-02-11'), location: 'Wallet' } },
+      { name: "Driver's License", document: { issuer: 'Landratsamt München', expiresAt: new Date('2033-04-18'), location: 'Wallet' } },
+    ],
+  },
+  {
+    space: 'documents', name: 'Certificates', icon: 'scroll-text',
+    items: [
+      { name: 'Birth Certificate', document: { issuer: 'Standesamt München', issuedAt: new Date('1994-03-12'), location: 'Family safe — Munich, folder A' } },
+      { name: 'University Diploma', document: { issuer: 'TU München', issuedAt: new Date('2018-10-26'), location: 'Office shelf — document folder' } },
+    ],
+  },
+  {
+    space: 'documents', name: 'Insurance', icon: 'shield-check',
+    items: [
+      { name: 'Health Insurance Card', document: { issuer: 'TK', expiresAt: new Date('2028-12-31'), location: 'Wallet' } },
+      { name: 'Household Insurance Policy', document: { issuer: 'Allianz', location: 'Digital — email archive + home safe copy' } },
+    ],
+  },
+
+  // ── SUBSCRIPTIONS & VAULTS ─────────────────────────────────────
+  {
+    space: 'subscriptions', name: 'Fitness', icon: 'heart-pulse',
+    items: [
+      { name: 'Urban Sports Club L', subscription: { provider: 'Urban Sports Club', price: 59, billingCycle: 'monthly', nextBillingAt: new Date('2026-07-01') } },
+    ],
+  },
+  {
+    space: 'subscriptions', name: 'Digital Services', icon: 'cloud',
+    items: [
+      { name: 'iCloud+ 2TB', subscription: { provider: 'Apple', price: 9.99, billingCycle: 'monthly', nextBillingAt: new Date('2026-06-15') } },
+      { name: 'Strava Premium', subscription: { provider: 'Strava', price: 74.99, billingCycle: 'yearly', nextBillingAt: new Date('2027-02-10') } },
+    ],
+  },
+  {
+    space: 'subscriptions', name: 'Domains & Web', icon: 'globe',
+    items: [
+      { name: 'angelo.dev', subscription: { provider: 'Cloudflare', price: 19, billingCycle: 'yearly', nextBillingAt: new Date('2026-06-20'), autoRenews: false } },
+    ],
+  },
+];
 
 async function main() {
   console.log('Cleaning existing data...');
-  await prisma.tripEquipment.deleteMany();
-  await prisma.serviceRecord.deleteMany();
-  await prisma.equipmentItem.deleteMany();
-  await prisma.trip.deleteMany();
-  await prisma.vendor.deleteMany();
+  await prisma.item.deleteMany();
+  await prisma.category.deleteMany();
 
-  console.log('Seeding equipment...');
-  
-  // Cycling
-  await prisma.equipmentItem.create({
-    data: {
-      name: 'Bianchi Gravel Bike',
-      category: 'Bike',
-      sport: 'Cycling',
-      brand: 'Bianchi',
-      purchaseDate: new Date('2021-06-15'),
-      status: 'Ready',
-    },
-  });
-  await prisma.equipmentItem.create({
-    data: {
-      name: 'Spandex Overalls (Biking Shorts)',
-      category: 'Apparel',
-      sport: 'Cycling',
-      status: 'Ready',
-    },
-  });
+  console.log('Seeding the Life Vault...');
+  for (const [index, cat] of CATEGORIES.entries()) {
+    const kind = cat.space === 'gear' ? 'gear' : cat.space === 'documents' ? 'document' : 'subscription';
+    await prisma.category.create({
+      data: {
+        space: cat.space,
+        name: cat.name,
+        slug: slugify(cat.space, cat.name),
+        icon: cat.icon,
+        sortOrder: index,
+        items: {
+          create: cat.items.map((item) => ({
+            name: item.name,
+            kind,
+            status: item.status ?? 'Active',
+            flagged: item.flagged ?? false,
+            notes: item.notes,
+            value: item.value,
+            acquiredAt: item.acquiredAt,
+            ...(item.gear && { gear: { create: item.gear } }),
+            ...(item.document && { document: { create: item.document } }),
+            ...(item.subscription && { subscription: { create: item.subscription } }),
+          })),
+        },
+      },
+    });
+  }
 
-  // Snowsports (Grouped Snowboarding and Skiing)
-  await prisma.equipmentItem.create({
-    data: {
-      name: 'Jones Frontier Splitboard (2022/2023 edition)',
-      category: 'Splitboard',
-      sport: 'Snowsports',
-      brand: 'Jones Snowboards',
-      model: 'Frontier',
-      purchaseDate: new Date('2022-12-21'),
-      status: 'Ready',
-    },
-  });
-
-  await prisma.equipmentItem.create({
-    data: {
-      name: 'Season Nexus Snowboard',
-      category: 'Snowboard',
-      sport: 'Snowsports',
-      brand: 'Season',
-      model: 'Nexus',
-      purchaseDate: new Date('2023-12-15'),
-      status: 'Ready',
-    },
-  });
-
-  await prisma.equipmentItem.create({ data: { name: 'Ski Helmet', category: 'Helmet', sport: 'Snowsports', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Ski Goggles', category: 'Goggles', sport: 'Snowsports', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Black Trousers', category: 'Apparel', sport: 'Snowsports', status: 'Ready', notes: 'Zips together with jacket' } });
-  await prisma.equipmentItem.create({ data: { name: 'Black Jacket', category: 'Apparel', sport: 'Snowsports', status: 'Ready', notes: 'Zips together with trousers' } });
-  await prisma.equipmentItem.create({ data: { name: 'Terrex Ski Backpack', category: 'Backpack', sport: 'Snowsports', brand: 'Adidas', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Snow Shovel', category: 'Safety', sport: 'Snowsports', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Avalanche Poking Stick (Probe)', category: 'Safety', sport: 'Snowsports', status: 'Ready' } });
-
-  // Golf
-  await prisma.equipmentItem.create({ data: { name: 'Ping Set', category: 'Clubs', sport: 'Golf', brand: 'Ping', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Callaway Driver', category: 'Clubs', sport: 'Golf', brand: 'Callaway', purchaseDate: new Date('2014-06-01'), status: 'Ready', notes: 'Almost 10 years old' } });
-
-  // E-Foil
-  await prisma.equipmentItem.create({ data: { name: 'SiFly Rider', category: 'Board', sport: 'E-Foil', brand: 'SiFly', purchaseDate: new Date('2024-05-01'), status: 'Ready', condition: 'New' } });
-
-  // Hiking
-  await prisma.equipmentItem.create({ data: { name: 'Hiking Boots', category: 'Boots', sport: 'Hiking', purchaseDate: new Date('2016-01-01'), status: 'Needs service', condition: 'Worn' } });
-
-  // Spikeball
-  await prisma.equipmentItem.create({ data: { name: 'Spikeball Pro Set', category: 'Game', sport: 'Spikeball', brand: 'Spikeball', status: 'Ready' } });
-
-  // Tennis
-  await prisma.equipmentItem.create({ data: { name: 'Tennis Racket (Needed)', category: 'Wishlist', sport: 'Tennis', status: 'Retired', notes: 'Need to buy new rackets and shoes' } });
-
-  // Action Camera
-  await prisma.equipmentItem.create({ data: { name: 'Insta 360 x3', category: 'Camera', sport: 'Action Camera', brand: 'Insta360', status: 'Ready', notes: 'Currently no selfie extension stick - need to buy' } });
-
-  // Wetsuit
-  await prisma.equipmentItem.create({ data: { name: 'Flashbomb Pro 4/3 Zip Free', category: 'Wetsuit', sport: 'Surfing', brand: 'Rip Curl', status: 'Ready' } });
-
-  // Kite-Surfing
-  await prisma.equipmentItem.create({ data: { name: 'Kite-Surfing Gear', category: 'Wishlist', sport: 'Kite-Surfing', status: 'Retired', notes: 'Someday I want this gear of my own' } });
-
-  // Wakeboarding
-  await prisma.equipmentItem.create({ data: { name: 'Wakeboarding Gear', category: 'Wishlist', sport: 'Wakeboarding', status: 'Retired', notes: 'Someday I want this gear of my own' } });
-
-  // Mountaineering
-  await prisma.equipmentItem.create({ data: { name: 'Mountaineering Helmet', category: 'Wishlist', sport: 'Mountaineering', status: 'Retired' } });
-  await prisma.equipmentItem.create({ data: { name: 'Mountaineering Harness', category: 'Wishlist', sport: 'Mountaineering', status: 'Retired' } });
-
-  // Bouldering
-  await prisma.equipmentItem.create({ data: { name: 'Chalk Bag and Chalk', category: 'Accessory', sport: 'Bouldering', status: 'Ready' } });
-  await prisma.equipmentItem.create({ data: { name: 'Bouldering Shoes', category: 'Wishlist', sport: 'Bouldering', status: 'Retired', notes: 'Need to buy' } });
-
-  console.log('Seed completed successfully.');
+  const counts = await prisma.item.groupBy({ by: ['kind'], _count: true });
+  console.log('Seed completed:', counts.map((c) => `${c.kind}=${c._count}`).join(' '));
 }
 
 main()

@@ -7,106 +7,87 @@ datasource db {
   provider = "sqlite"
 }
 
-model EquipmentItem {
-  id                  String    @id @default(cuid())
-  name                String
-  category            String
-  sport               String
-  brand               String?
-  model               String?
-  serialNumber        String?
-  purchaseDate        DateTime?
-  purchasePrice       Float?
-  currency            String    @default("EUR")
-  condition           String    @default("Good")
-  status              String    @default("Ready")
-  storageLocation     String?
-  warrantyExpiry      DateTime?
-  lastServicedAt      DateTime?
-  nextServiceDueAt    DateTime?
-  serviceIntervalDays Int?
-  imageUrl            String?
-  manualUrl           String?
-  receiptUrl          String?
-  notes               String?
-  tags                String?
+// ─── Life Vault: decoupled asset model ────────────────────────────────
+// A Category belongs to one of three Spaces (gear | documents |
+// subscriptions). An Item carries the shared lifecycle; kind-specific
+// facts live in satellite tables so new asset classes can be added
+// without disturbing existing ones.
 
-  vendorId            String?
-  vendor              Vendor?          @relation(fields: [vendorId], references: [id])
-
-  serviceRecords      ServiceRecord[]
-  tripEquipment       TripEquipment[]
-
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-}
-
-model Vendor {
-  id        String   @id @default(cuid())
+model Category {
+  id        String @id @default(cuid())
+  space     String // 'gear' | 'documents' | 'subscriptions'
   name      String
-  type      String?
-  website   String?
-  email     String?
-  phone     String?
-  address   String?
-  city      String?
-  country   String?
-  notes     String?
+  slug      String @unique // slugify(`${space}-${name}`), stable across optimistic ghosts
+  icon      String // lucide icon key, resolved via lib/icons.ts
+  sortOrder Int    @default(0)
 
-  equipment      EquipmentItem[]
-  serviceRecords ServiceRecord[]
+  items Item[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
-model ServiceRecord {
-  id                          String    @id @default(cuid())
-  serviceDate                 DateTime
-  serviceType                 String
-  providerName                String?
-  cost                        Float?
-  currency                    String    @default("EUR")
-  notes                       String?
-  receiptUrl                  String?
-  nextRecommendedServiceDate  DateTime?
+model Item {
+  id      String  @id @default(cuid())
+  name    String
+  kind    String // 'gear' | 'document' | 'subscription'
+  status  String  @default("Active") // 'Active' | 'Wishlist' | 'Archived'
+  flagged Boolean @default(false)
+  notes   String?
 
-  equipmentItemId             String
-  equipmentItem               EquipmentItem @relation(fields: [equipmentItemId], references: [id], onDelete: Cascade)
+  // Replacement / acquisition value, used for the global asset metric
+  value      Float?
+  currency   String    @default("EUR")
+  acquiredAt DateTime?
 
-  vendorId                    String?
-  vendor                      Vendor?       @relation(fields: [vendorId], references: [id])
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
-  createdAt                   DateTime  @default(now())
-  updatedAt                   DateTime  @updatedAt
+  gear         GearDetail?
+  document     DocumentDetail?
+  subscription SubscriptionDetail?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kind])
+  @@index([categoryId])
 }
 
-model Trip {
-  id            String    @id @default(cuid())
-  name          String
-  activityType  String
-  location      String?
-  startDate     DateTime?
-  endDate       DateTime?
-  notes         String?
+model GearDetail {
+  itemId String @id
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  tripEquipment TripEquipment[]
-
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  brand           String?
+  model           String?
+  serialNumber    String?
+  condition       String  @default("Good") // 'New' | 'Excellent' | 'Good' | 'Worn' | 'Needs repair'
+  storageLocation String?
+  serviceDueAt    DateTime?
+  lastServicedAt  DateTime?
 }
 
-model TripEquipment {
-  id              String    @id @default(cuid())
-  required        Boolean   @default(true)
-  packed          Boolean   @default(false)
-  notes           String?
+model DocumentDetail {
+  itemId String @id
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  tripId          String
-  trip            Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  documentNumber String?
+  issuer         String?
+  issuedAt       DateTime?
+  expiresAt      DateTime?
+  // Physical whereabouts — the whole point for certificates
+  location       String?
+  renewalUrl     String?
+}
 
-  equipmentItemId String
-  equipmentItem   EquipmentItem  @relation(fields: [equipmentItemId], references: [id], onDelete: Cascade)
+model SubscriptionDetail {
+  itemId String @id
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
-  @@unique([tripId, equipmentItemId])
+  provider      String?
+  price         Float?
+  billingCycle  String  @default("monthly") // 'monthly' | 'quarterly' | 'yearly'
+  nextBillingAt DateTime?
+  autoRenews    Boolean @default(true)
+  cancelUrl     String?
 }

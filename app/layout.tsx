@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
+import { ThemeProvider } from "@/components/theme-provider";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -13,11 +14,9 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
-import { ThemeProvider } from "@/components/theme-provider";
-
 export const metadata: Metadata = {
-  title: "GearVault | Premium Equipment Tracker",
-  description: "A luxury digital vault for your equipment.",
+  title: "GearVault — Life Vault",
+  description: "One quiet place for everything you own, hold, and renew.",
 };
 
 export default function RootLayout({
@@ -31,16 +30,11 @@ export default function RootLayout({
         className={cn(
           inter.variable,
           jetbrainsMono.variable,
-          "antialiased bg-background text-foreground min-h-screen overflow-hidden selection:bg-accent/30 selection:text-white"
+          "antialiased bg-background text-foreground h-dvh overflow-hidden"
         )}
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
-          <div className="fixed inset-0 grid-pattern opacity-10 pointer-events-none z-0" />
-          {/* isolate bounds the mix-blend-* compositing scope to the scene,
-              keeping the magnetic header's per-frame blend repaints cheap */}
-          <main className="w-screen h-screen relative z-10 isolate">
-            {children}
-          </main>
+          {children}
         </ThemeProvider>
       </body>
     </html>

@@ -4,34 +4,37 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useOptimistic,
+  useState,
   useTransition,
   type ReactNode,
 } from 'react';
-import { useMotionValue, useReducedMotion, type MotionValue } from 'motion/react';
 import { Toaster, toast } from 'sonner';
 import { useTheme } from 'next-themes';
-import { addEquipment } from '@/app/actions';
-import {
-  deriveNodes,
-  deriveStats,
-  type GearInput,
-  type SportNode,
-  type VaultItem,
-  type VaultStatsData,
-} from '@/lib/vault';
+import { addItem } from '@/app/actions';
+import { kindOf, spaceDef, type SpaceKey } from '@/lib/spaces';
+import { slugifyCategory, toDate, type ForgeInput, type VaultCategory, type VaultItem } from '@/lib/vault';
 
-interface VaultContextValue {
+interface VaultState {
   items: VaultItem[];
-  nodes: SportNode[];
-  stats: VaultStatsData;
+  categories: VaultCategory[];
+}
+
+interface VaultContextValue extends VaultState {
   isPending: boolean;
-  logGear: (input: GearInput) => void;
-  /** Normalized cursor position (-1..1), shared by every parallax consumer. */
-  mouseX: MotionValue<number>;
-  mouseY: MotionValue<number>;
+  forgeItem: (input: ForgeInput) => void;
+
+  activeSpace: SpaceKey;
+  setActiveSpace: (space: SpaceKey) => void;
+  selectedCategorySlug: string | null;
+  setSelectedCategorySlug: (slug: string | null) => void;
+  expandedItemId: string | null;
+  setExpandedItemId: (id: string | null) => void;
+  forgeOpen: boolean;
+  setForgeOpen: (open: boolean) => void;
+  /** Jump from anywhere (e.g. an attention row) to a concrete entry. */
+  navigateToItem: (space: SpaceKey, categorySlug: string, itemId: string) => void;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -42,88 +45,134 @@ export function useVault(): VaultContextValue {
   return context;
 }
 
-function createTempId(): string {
+function createTempId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `pending-${crypto.randomUUID()}`;
+    return `${prefix}-${crypto.randomUUID()}`;
   }
-  return `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+type OptimisticAdd = { item: VaultItem; category?: VaultCategory };
 
 export function VaultProvider({
   initialItems,
+  initialCategories,
   children,
 }: {
   initialItems: VaultItem[];
+  initialCategories: VaultCategory[];
   children: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   const [isPending, startTransition] = useTransition();
 
-  /* When the action settles, revalidatePath('/') streams a fresh RSC payload,
-     `initialItems` updates, and the ghost is replaced by the real row — or
-     reverts automatically if the write failed. */
-  const [optimisticItems, applyOptimistic] = useOptimistic(
-    initialItems,
-    (state: VaultItem[], ghost: VaultItem) => [...state, ghost]
+  const base = useMemo<VaultState>(
+    () => ({ items: initialItems, categories: initialCategories }),
+    [initialItems, initialCategories]
   );
 
-  const logGear = useCallback(
-    (input: GearInput) => {
+  /* When the action settles, revalidatePath('/') streams a fresh RSC
+     payload, `base` updates, and ghosts reconcile into real rows — or
+     dissolve if the write failed. Selection is slug-based, so a ghost
+     category survives the id swap on reconciliation. */
+  const [optimistic, applyOptimistic] = useOptimistic(base, (state: VaultState, add: OptimisticAdd) => ({
+    items: [...state.items, add.item],
+    categories: add.category ? [...state.categories, add.category] : state.categories,
+  }));
+
+  const [activeSpace, setActiveSpace] = useState<SpaceKey>('gear');
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(null);
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+  const [forgeOpen, setForgeOpen] = useState(false);
+
+  const forgeItem = useCallback(
+    (input: ForgeInput) => {
+      const slug = slugifyCategory(input.space, input.categoryName);
+      const existing = optimistic.categories.find((c) => c.slug === slug);
+      const kind = kindOf(input.space);
+
+      const ghostCategory: VaultCategory | undefined = existing
+        ? undefined
+        : {
+            id: createTempId('pending-cat'),
+            space: input.space,
+            name: input.categoryName.trim(),
+            slug,
+            icon: input.categoryIcon || spaceDef(input.space).defaultIcon,
+            sortOrder: 99,
+            pending: true,
+          };
+
       const ghost: VaultItem = {
-        id: createTempId(),
-        name: input.name,
-        sport: input.sport,
-        brand: input.brand || null,
-        model: null,
-        category: input.category,
-        condition: input.condition,
-        status: input.status,
+        id: createTempId('pending'),
+        name: input.name.trim(),
+        kind,
+        status: input.wishlist ? 'Wishlist' : 'Active',
+        flagged: false,
         notes: null,
-        purchaseDate: new Date(),
-        purchasePrice: null,
+        value: input.value ?? null,
+        currency: 'EUR',
+        acquiredAt: null,
+        categoryId: existing?.id ?? ghostCategory!.id,
+        gear: kind === 'gear' ? { brand: input.brand || null, condition: 'Good' } : null,
+        document:
+          kind === 'document'
+            ? { expiresAt: toDate(input.expiresAt) ?? null, location: input.location || null }
+            : null,
+        subscription:
+          kind === 'subscription'
+            ? {
+                price: input.price ?? null,
+                billingCycle: input.billingCycle ?? 'monthly',
+                nextBillingAt: toDate(input.nextBillingAt) ?? null,
+                autoRenews: true,
+              }
+            : null,
         pending: true,
       };
 
       startTransition(async () => {
-        applyOptimistic(ghost);
+        applyOptimistic({ item: ghost, category: ghostCategory });
         try {
-          const result = await addEquipment(input);
+          const result = await addItem(input);
           if (result.ok) {
-            toast.success(`${input.name} logged into the vault`);
+            toast.success(`${ghost.name} logged into the vault`);
           } else {
             toast.error('Quick-Log failed', { description: result.error });
           }
         } catch {
           toast.error('Quick-Log failed', {
-            description: 'Connection to the vault was lost. The item was not saved.',
+            description: 'Connection to the vault was lost. The entry was not saved.',
           });
         }
       });
     },
-    [applyOptimistic]
+    [applyOptimistic, optimistic.categories]
   );
 
-  const nodes = useMemo(() => deriveNodes(optimisticItems), [optimisticItems]);
-  const stats = useMemo(() => deriveStats(optimisticItems), [optimisticItems]);
+  const navigateToItem = useCallback((space: SpaceKey, categorySlug: string, itemId: string) => {
+    setActiveSpace(space);
+    setSelectedCategorySlug(categorySlug);
+    setExpandedItemId(itemId);
+  }, []);
 
-  // One global pointer listener feeds every parallax spring in the scene
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const prefersReducedMotion = useReducedMotion();
-
-  useEffect(() => {
-    if (prefersReducedMotion) return;
-    const handlePointerMove = (e: PointerEvent) => {
-      mouseX.set((e.clientX / window.innerWidth) * 2 - 1);
-      mouseY.set((e.clientY / window.innerHeight) * 2 - 1);
-    };
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    return () => window.removeEventListener('pointermove', handlePointerMove);
-  }, [prefersReducedMotion, mouseX, mouseY]);
-
-  const value = useMemo(
-    () => ({ items: optimisticItems, nodes, stats, isPending, logGear, mouseX, mouseY }),
-    [optimisticItems, nodes, stats, isPending, logGear, mouseX, mouseY]
+  const value = useMemo<VaultContextValue>(
+    () => ({
+      items: optimistic.items,
+      categories: optimistic.categories,
+      isPending,
+      forgeItem,
+      activeSpace,
+      setActiveSpace,
+      selectedCategorySlug,
+      setSelectedCategorySlug,
+      expandedItemId,
+      setExpandedItemId,
+      forgeOpen,
+      setForgeOpen,
+      navigateToItem,
+    }),
+    [optimistic, isPending, forgeItem, activeSpace, selectedCategorySlug, expandedItemId, forgeOpen, navigateToItem]
   );
 
   return (
@@ -134,7 +183,7 @@ export function VaultProvider({
         theme={resolvedTheme === 'light' ? 'light' : 'dark'}
         toastOptions={{
           classNames: {
-            toast: 'glass-panel !bg-surface/80 !border-border !text-foreground font-mono text-sm',
+            toast: '!bg-elevated !border-edge !text-foreground !rounded-xl font-mono text-xs !shadow-2xl',
           },
         }}
       />

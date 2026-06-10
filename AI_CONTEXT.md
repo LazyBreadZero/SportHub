@@ -1,33 +1,38 @@
-# AI Agent Context: GearVault
+# AI Agent Context: GearVault — Life Vault
 
-Welcome, Agent. You are operating inside **GearVault**, a visually stunning, spatial interface for tracking athletic equipment.
-Before making any changes, read these rules and architectural guidelines to maintain the high-quality, Awwwards-style standard of this codebase.
+You are operating inside **GearVault**, a structured "Life Vault" for tracking physical gear, identity documents, and subscriptions. Read these rules before changing anything.
 
-## 1. UI/UX Philosophy
-- **No Boring Dashboards**: We explicitly avoid standard SaaS layouts (no left sidebars, no generic rectangular grids, no simple data tables).
-- **Spatial UI**: The core navigation is an "Orbital Map" where `SportNodeComponent` elements float in 3D space (`components/dashboard/vault-scene.tsx`).
-- **Motion First**: Use `Framer Motion` for all transitions. Use `spring` physics for layout shifts, and `easeInOut` for ambient movements.
-- **Premium Aesthetics**: Use `mix-blend-screen` to drop black backgrounds out of 3D renders. Heavy use of glassmorphism (`backdrop-blur`), subtle gradients, and glowing accents.
+## 1. Design doctrine (subtractive, Swiss, tactile)
 
-## 2. Tech Stack & Nuances
-- **Tailwind v4**: We are using Tailwind CSS v4. Theme variables are defined using `@theme inline` in `app/globals.css`. We do NOT use `tailwind.config.js` anymore.
-- **Next.js 16 (App Router)**: We strictly use Server Components by default. We use `'use client'` only at the leaves (e.g., `vault-scene.tsx`, `add-gear-modal.tsx`).
-- **Data Fetching**: Done at the root `app/page.tsx` (Server Component) using Prisma, then passed down as initial state to client components.
-- **Mutations**: We use Next.js Server Actions in `app/actions.ts` (e.g., `addEquipment`, `updateEquipment`, `deleteEquipment`) to mutate the SQLite database and call `revalidatePath('/')`.
+- **No chaotic imagery.** Category visuals are monochrome Lucide micro-icons inside low-contrast bounding tiles (`.icon-tile`). Never reintroduce large cover images or overlapping floating cards.
+- **Structure through hue, not lines.** Pure black background, one background step per tier (`--gv-bg` → `--gv-panel` → `--gv-raised` → `--gv-hover`). Avoid visible borders; use the ambient-occlusion shadow stacks baked into `.panel` / `.panel-raised`.
+- **Typography:** geometric sans (`Inter`) with `tracking-tight` for names/data; `JetBrains Mono`, uppercase, wide tracking for labels, statuses, and dates.
+- **Motion is mechanical, not floaty.** Standard spring everywhere: `{ type: 'spring', stiffness: 300, damping: 30 }`. Micro-interactions only (magnetic catch, pill slides, height expands). Animate `transform`/`opacity` only.
+- **Attention states** are thin glowing vector lines (`.glow-line-warn`, `.glow-line-danger`), never saturated color blocks.
 
-## 3. Database
-- **Prisma & SQLite**: The schema is in `prisma/schema.prisma`.
-- We use `@prisma/adapter-better-sqlite3` because standard Prisma SQLite drivers have edge-case issues in Next.js 15+ edge runtimes.
-- To seed the database: `npx prisma db seed`. The script is located in `prisma/seed.ts`.
+## 2. Information architecture
 
-## 4. Key Files
-- `app/page.tsx`: The orchestrator. Fetches data, calculates global stats, formats the `dynamicNodes`, and handles the `<MagneticHeader />`.
-- `components/dashboard/vault-scene.tsx`: The heart of the app. Handles the 3D orbital layout, mouse parallax, light/dark mode glow transitions, and the Dossier popup.
-- `components/dashboard/add-gear-modal.tsx`: A glassmorphic form for adding new gear. Contains a global event listener for the `Spacebar` quick-log hotkey.
-- `components/dashboard/equipment-card.tsx`: Inline editing component that allows flipping between a view state and an edit state for equipment details.
+- **Tier 1 — Spaces** (`lib/spaces.ts`): `gear` | `documents` | `subscriptions`. The segmented control in the top bar switches them.
+- **The Dial** (`components/dashboard/dial.tsx`): rotary category selector; nodes sit on a tick-marked ring, center hub shows the active space's headline metric.
+- **Tier 2 — Categories** (`category-panel.tsx`): sequential structural rows with inline progressive disclosure (expand → facts → edit).
+- **The hub stays clean:** global metrics strip + attention feed only. New features must fit this hierarchy, not add new floating chrome.
 
-## 5. Adding New Features
-If you are asked to add a new feature:
-1. Try to integrate it seamlessly into the spatial environment (e.g., floating widgets, modal overlays).
-2. Ensure it supports both Light and Dark mode using the existing CSS variables.
-3. Keep animations highly performant (animate `transform` and `opacity` only).
+## 3. Data model (Prisma + SQLite, `prisma/schema.prisma`)
+
+- `Category` (belongs to a space) → `Item` (shared lifecycle: status `Active|Wishlist|Archived`, flagged, value) → exactly one satellite detail row by kind: `GearDetail`, `DocumentDetail`, `SubscriptionDetail`.
+- **To add a new asset class:** add a satellite table + extend `lib/spaces.ts`, the urgency engine in `lib/vault.ts`, and the Forge's quick-fact fields. Do not widen `Item` itself.
+- DB access through `lib/db.ts` (`@prisma/adapter-better-sqlite3`). Client output lives in `generated/prisma` (gitignored; `scripts/setup.mjs` regenerates).
+
+## 4. Application flow
+
+- `app/page.tsx` (Server Component) fetches categories + items and hands them to `VaultProvider`.
+- `lib/vault.ts` holds the **pure** domain engines (zod schemas, urgency, metrics, attention). They run on the server and re-run client-side over optimistic state — keep them deterministic (no `Math.random()`, no module-level `new Date()`).
+- Mutations go through Server Actions in `app/actions.ts`, which return `ActionResult` discriminated unions (never throw for expected failures) and call `revalidatePath('/')`.
+- `VaultProvider` applies `useOptimistic` ghosts (`pending: true`) so the dial/rows update instantly; failures toast via sonner and auto-revert. Category selection is **slug-based** so ghost categories survive id reconciliation.
+- The Forge (`forge-modal.tsx`) opens with **Space**, validates with the shared zod schema, and closes optimistically.
+
+## 5. Workflow
+
+- `npm run dev` bootstraps everything (env, generate, migrate, seed) via `scripts/setup.mjs`.
+- This is Next.js 16 — APIs may differ from your training data; check `node_modules/next/dist/docs/` before using framework APIs.
+- Keep `npm run lint` and `npm run build` green; both currently pass clean.
